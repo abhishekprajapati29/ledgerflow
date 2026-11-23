@@ -108,7 +108,7 @@ Prerequisites: Java 21 and Docker.
 
 ```bash
 docker compose up -d          # Postgres 17 + Kafka 3.9 (KRaft)
-./mvnw spring-boot:run        # or: mvn spring-boot:run
+cd backend && ./mvnw spring-boot:run
 ```
 
 Or run everything in containers:
@@ -172,7 +172,7 @@ de-duplication) and `eventType`.
 ## Tests
 
 ```bash
-mvn verify   # unit + integration tests; needs Docker for Testcontainers
+cd backend && ./mvnw verify   # unit + integration tests; needs Docker for Testcontainers
 ```
 
 | Suite | What it covers |
