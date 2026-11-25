@@ -198,6 +198,7 @@ ArchUnit · Docker · GitHub Actions
 - [ADR-0002: Pessimistic row locks taken in id order](docs/adr/0002-pessimistic-ordered-locking.md)
 - [ADR-0003: Idempotency through a unique constraint](docs/adr/0003-idempotency-via-unique-constraint.md)
 - [ADR-0004: Transactional outbox for Kafka events](docs/adr/0004-transactional-outbox.md)
+- [ADR-0005: Authentication and authorization](docs/adr/0005-authentication-and-authorization.md)
 
 ## Roadmap
 

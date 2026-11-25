@@ -3,6 +3,7 @@ package dev.ledgerflow;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -10,12 +11,19 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
-import org.junit.jupiter.api.BeforeEach;
 
-/** Base class: boots the full app on a random port and talks to it over real HTTP. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+/** Base class: boots the full app on a random port and talks to it over real HTTP as real users. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "ledgerflow.bootstrap.operator-username=" + IntegrationTest.OPERATOR,
+        "ledgerflow.bootstrap.operator-password=" + IntegrationTest.OPERATOR_PASSWORD,
+        "ledgerflow.outbox.poll-interval=200ms"
+})
 @Import(TestcontainersConfiguration.class)
 public abstract class IntegrationTest {
+
+    protected static final String OPERATOR = "ops-admin";
+    protected static final String OPERATOR_PASSWORD = "operator-password-123";
+    protected static final String PASSWORD = "correct-horse-battery";
 
     @LocalServerPort
     int port;
@@ -23,43 +31,71 @@ public abstract class IntegrationTest {
     @Autowired
     protected JdbcTemplate jdbc;
 
-    protected RestClient http;
+    /** Unauthenticated client. Non-2xx responses are returned, not thrown, so tests can assert on them. */
+    protected RestClient anonymous;
 
     @BeforeEach
     void setUpClient() {
-        http = RestClient.builder()
+        anonymous = client(null);
+    }
+
+    protected RestClient client(String bearerToken) {
+        RestClient.Builder builder = RestClient.builder()
                 .baseUrl("http://localhost:" + port)
-                .defaultStatusHandler(status -> true, (request, response) -> { }) // let tests assert on errors
-                .build();
+                .defaultStatusHandler(status -> true, (request, response) -> { });
+        if (bearerToken != null) {
+            builder.defaultHeader("Authorization", "Bearer " + bearerToken);
+        }
+        return builder.build();
     }
 
-    @SuppressWarnings("unchecked")
-    protected UUID openAccount(String currency) {
-        Map<String, Object> body = http.post().uri("/api/v1/accounts")
-                .body(Map.of("ownerRef", "user-" + UUID.randomUUID(), "currency", currency))
-                .retrieve().body(Map.class);
-        return UUID.fromString((String) body.get("id"));
+    protected TestUser newCustomer() {
+        String username = "u-" + UUID.randomUUID().toString().substring(0, 12);
+        ResponseEntity<Map> response = anonymous.post().uri("/api/v1/auth/register")
+                .body(Map.of("username", username, "password", PASSWORD)).retrieve().toEntity(Map.class);
+        if (!response.getStatusCode().is2xxSuccessful()) {
+            throw new AssertionError("register failed: " + response);
+        }
+        return new TestUser(username, client((String) response.getBody().get("accessToken")));
     }
 
-    protected ResponseEntity<Map> deposit(UUID account, String amount, String currency) {
-        return http.post().uri("/api/v1/accounts/{id}/deposits", account)
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .body(Map.of("amount", new BigDecimal(amount), "currency", currency))
-                .retrieve().toEntity(Map.class);
+    protected TestUser operator() {
+        Map<?, ?> body = anonymous.post().uri("/api/v1/auth/login")
+                .body(Map.of("username", OPERATOR, "password", OPERATOR_PASSWORD)).retrieve().body(Map.class);
+        return new TestUser(OPERATOR, client((String) body.get("accessToken")));
     }
 
-    protected ResponseEntity<Map> transfer(String key, UUID from, UUID to, String amount, String currency) {
-        return http.post().uri("/api/v1/transfers")
-                .header("Idempotency-Key", key)
-                .body(Map.of("sourceAccountId", from, "destinationAccountId", to,
-                        "amount", new BigDecimal(amount), "currency", currency))
-                .retrieve().toEntity(Map.class);
-    }
+    /** A logged-in user and their HTTP client, with helpers for the common calls. */
+    protected record TestUser(String username, RestClient http) {
 
-    @SuppressWarnings("unchecked")
-    protected BigDecimal balance(UUID account) {
-        Map<String, Object> body = http.get().uri("/api/v1/accounts/{id}", account).retrieve().body(Map.class);
-        return new BigDecimal(body.get("balance").toString());
+        public UUID openAccount(String currency) {
+            Map<?, ?> body = http.post().uri("/api/v1/accounts").body(Map.of("currency", currency))
+                    .retrieve().body(Map.class);
+            return UUID.fromString((String) body.get("id"));
+        }
+
+        public ResponseEntity<Map> deposit(UUID account, String amount, String currency) {
+            return http.post().uri("/api/v1/accounts/{id}/deposits", account)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .body(Map.of("amount", amount, "currency", currency))
+                    .retrieve().toEntity(Map.class);
+        }
+
+        public ResponseEntity<Map> transfer(String key, UUID from, UUID to, String amount, String currency) {
+            return http.post().uri("/api/v1/transfers")
+                    .header("Idempotency-Key", key)
+                    .body(Map.of("sourceAccountId", from, "destinationAccountId", to,
+                            "amount", amount, "currency", currency))
+                    .retrieve().toEntity(Map.class);
+        }
+
+        public ResponseEntity<Map> getAccount(UUID account) {
+            return http.get().uri("/api/v1/accounts/{id}", account).retrieve().toEntity(Map.class);
+        }
+
+        public BigDecimal balance(UUID account) {
+            return new BigDecimal(getAccount(account).getBody().get("balance").toString());
+        }
     }
 
     /** The core ledger invariant: across all accounts, credits minus debits is exactly zero. */

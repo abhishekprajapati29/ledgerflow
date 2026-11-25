@@ -1,5 +1,7 @@
 package dev.ledgerflow.transfer;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import dev.ledgerflow.common.Actor;
 import dev.ledgerflow.common.Money;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -39,27 +41,29 @@ public class TransferController {
             description = "Safe to retry: repeat the request with the same Idempotency-Key and the original result is returned.")
     @PostMapping("/api/v1/transfers")
     public ResponseEntity<TransferResponse> transfer(
+            Actor actor,
             @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = 128) String idempotencyKey,
             @Valid @RequestBody CreateTransferRequest request) {
         var command = new TransferCommand(TransferType.TRANSFER, request.sourceAccountId(),
                 request.destinationAccountId(), Money.of(request.amount().toPlainString(), request.currency()).requirePositive());
-        return respond(service.submit(command, idempotencyKey));
+        return respond(service.submit(command, actor, idempotencyKey));
     }
 
     @Operation(summary = "Add money to a customer account from outside the platform")
     @PostMapping("/api/v1/accounts/{accountId}/deposits")
     public ResponseEntity<TransferResponse> deposit(
+            Actor actor,
             @PathVariable UUID accountId,
             @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = 128) String idempotencyKey,
             @Valid @RequestBody DepositRequest request) {
         var command = new TransferCommand(TransferType.DEPOSIT, null, accountId,
                 Money.of(request.amount().toPlainString(), request.currency()).requirePositive());
-        return respond(service.submit(command, idempotencyKey));
+        return respond(service.submit(command, actor, idempotencyKey));
     }
 
     @GetMapping("/api/v1/transfers/{id}")
-    public TransferResponse get(@PathVariable UUID id) {
-        return TransferResponse.from(service.get(id));
+    public TransferResponse get(Actor actor, @PathVariable UUID id) {
+        return TransferResponse.from(service.get(id, actor));
     }
 
     private static ResponseEntity<TransferResponse> respond(TransferService.TransferResult result) {
@@ -83,10 +87,12 @@ public class TransferController {
     }
 
     public record TransferResponse(UUID id, TransferType type, UUID sourceAccountId, UUID destinationAccountId,
-                                   BigDecimal amount, String currency, TransferStatus status, Instant createdAt) {
+                                   @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount, String currency,
+                                   TransferStatus status, String initiatedBy, Instant createdAt) {
         static TransferResponse from(Transfer t) {
             return new TransferResponse(t.getId(), t.getType(), t.getSourceAccountId(), t.getDestinationAccountId(),
-                    t.getAmount().toDecimal(), t.getAmount().currency().getCurrencyCode(), t.getStatus(), t.getCreatedAt());
+                    t.getAmount().toDecimal(), t.getAmount().currency().getCurrencyCode(), t.getStatus(), t.getInitiatedBy(),
+                    t.getCreatedAt());
         }
     }
 }

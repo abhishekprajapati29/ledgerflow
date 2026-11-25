@@ -11,8 +11,8 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
-import org.hibernate.annotations.UuidGenerator;
 import jakarta.persistence.GeneratedValue;
+import org.hibernate.annotations.UuidGenerator;
 
 /**
  * An account with a cached balance. Balance changes only through {@link #debit} and
@@ -82,6 +82,21 @@ public class Account {
         requireUsable(amount);
         balanceMinor = Math.addExact(balanceMinor, amount.minorUnits());
         updatedAt = now;
+    }
+
+    public void freeze(Instant now) {
+        if (type == AccountType.SYSTEM) {
+            throw new IllegalArgumentException("system accounts cannot be frozen");
+        }
+        status = AccountStatus.FROZEN;
+        updatedAt = now;
+    }
+
+    public void unfreeze(Instant now) {
+        if (status == AccountStatus.FROZEN) {
+            status = AccountStatus.ACTIVE;
+            updatedAt = now;
+        }
     }
 
     private void requireUsable(Money amount) {

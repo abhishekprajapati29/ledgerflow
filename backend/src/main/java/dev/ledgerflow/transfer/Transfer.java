@@ -45,6 +45,9 @@ public class Transfer {
     @Column(name = "idempotency_key", nullable = false, updatable = false)
     private String idempotencyKey;
 
+    @Column(name = "initiated_by", nullable = false, updatable = false)
+    private String initiatedBy;
+
     @Column(name = "request_hash", nullable = false, updatable = false)
     private String requestHash;
 
@@ -56,7 +59,7 @@ public class Transfer {
     }
 
     static Transfer completed(TransferType type, UUID source, UUID destination, Money amount,
-                              String idempotencyKey, String requestHash, Instant now) {
+                              String initiatedBy, String idempotencyKey, String requestHash, Instant now) {
         Transfer t = new Transfer();
         t.type = type;
         t.sourceAccountId = source;
@@ -64,6 +67,7 @@ public class Transfer {
         t.amountMinor = amount.minorUnits();
         t.currency = amount.currency().getCurrencyCode();
         t.status = TransferStatus.COMPLETED;
+        t.initiatedBy = initiatedBy;
         t.idempotencyKey = idempotencyKey;
         t.requestHash = requestHash;
         t.createdAt = now;
@@ -77,6 +81,7 @@ public class Transfer {
     public Money getAmount() { return new Money(amountMinor, Currency.getInstance(currency)); }
     public TransferStatus getStatus() { return status; }
     public String getIdempotencyKey() { return idempotencyKey; }
+    public String getInitiatedBy() { return initiatedBy; }
     public String getRequestHash() { return requestHash; }
     public Instant getCreatedAt() { return createdAt; }
 }

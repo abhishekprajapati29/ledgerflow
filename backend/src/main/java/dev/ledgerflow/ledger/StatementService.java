@@ -1,6 +1,7 @@
 package dev.ledgerflow.ledger;
 
 import dev.ledgerflow.account.AccountService;
+import dev.ledgerflow.common.Actor;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
@@ -23,8 +24,8 @@ public class StatementService {
     }
 
     @Transactional(readOnly = true)
-    public Page statement(UUID accountId, Long before, int limit) {
-        accounts.get(accountId); // 404 for unknown accounts instead of an empty page
+    public Page statement(Actor actor, UUID accountId, Long before, int limit) {
+        accounts.getVisible(accountId, actor); // 404 for unknown or someone else's account
         List<LedgerEntry> rows = entries.findByAccountIdAndIdLessThanOrderByIdDesc(
                 accountId, before == null ? Long.MAX_VALUE : before, Limit.of(limit + 1));
         boolean hasMore = rows.size() > limit;

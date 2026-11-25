@@ -30,68 +30,74 @@ class ConcurrencyIntegrationTest extends IntegrationTest {
 
     @Test
     void parallelTransfersNeverOverdrawAnAccount() throws Exception {
-        UUID source = openAccount("USD");
-        UUID destination = openAccount("USD");
-        deposit(source, "10.00", "USD");
+        TestUser alice = newCustomer();
+        TestUser bob = newCustomer();
+        UUID source = alice.openAccount("USD");
+        UUID destination = bob.openAccount("USD");
+        alice.deposit(source, "10.00", "USD");
 
         // 50 requests for 1.00 each against a balance of 10.00: exactly 10 can succeed.
         List<HttpStatusCode> statuses = runConcurrently(50,
-                i -> transfer(UUID.randomUUID().toString(), source, destination, "1.00", "USD"));
+                i -> alice.transfer(UUID.randomUUID().toString(), source, destination, "1.00", "USD"));
 
         assertThat(statuses).filteredOn(s -> s.value() == 201).hasSize(10);
         assertThat(statuses).filteredOn(s -> s.value() == 422).hasSize(40);
-        assertThat(balance(source)).isEqualByComparingTo("0.00");
-        assertThat(balance(destination)).isEqualByComparingTo("10.00");
+        assertThat(alice.balance(source)).isEqualByComparingTo("0.00");
+        assertThat(bob.balance(destination)).isEqualByComparingTo("10.00");
     }
 
     @Test
     void opposingTransfersDoNotDeadlock() throws Exception {
-        UUID a = openAccount("EUR");
-        UUID b = openAccount("EUR");
-        deposit(a, "100.00", "EUR");
-        deposit(b, "100.00", "EUR");
+        TestUser alice = newCustomer();
+        TestUser bob = newCustomer();
+        UUID a = alice.openAccount("EUR");
+        UUID b = bob.openAccount("EUR");
+        alice.deposit(a, "100.00", "EUR");
+        bob.deposit(b, "100.00", "EUR");
 
         // Half go A->B, half go B->A. Without ordered locking this deadlocks under load.
         List<HttpStatusCode> statuses = runConcurrently(40, i -> i % 2 == 0
-                ? transfer(UUID.randomUUID().toString(), a, b, "1.00", "EUR")
-                : transfer(UUID.randomUUID().toString(), b, a, "1.00", "EUR"));
+                ? alice.transfer(UUID.randomUUID().toString(), a, b, "1.00", "EUR")
+                : bob.transfer(UUID.randomUUID().toString(), b, a, "1.00", "EUR"));
 
         assertThat(statuses).allMatch(s -> s.value() == 201);
-        assertThat(balance(a)).isEqualByComparingTo("100.00");
-        assertThat(balance(b)).isEqualByComparingTo("100.00");
+        assertThat(alice.balance(a)).isEqualByComparingTo("100.00");
+        assertThat(bob.balance(b)).isEqualByComparingTo("100.00");
     }
 
     @Test
     void sameIdempotencyKeyInParallelMovesMoneyExactlyOnce() throws Exception {
-        UUID source = openAccount("GBP");
-        UUID destination = openAccount("GBP");
-        deposit(source, "50.00", "GBP");
+        TestUser alice = newCustomer();
+        UUID source = alice.openAccount("GBP");
+        UUID destination = newCustomer().openAccount("GBP");
+        alice.deposit(source, "50.00", "GBP");
         String key = "retry-storm-" + UUID.randomUUID();
 
         List<ResponseEntity<Map>> responses = runConcurrentlyForResponses(20,
-                i -> transfer(key, source, destination, "5.00", "GBP"));
+                i -> alice.transfer(key, source, destination, "5.00", "GBP"));
 
         assertThat(responses).allMatch(r -> r.getStatusCode().is2xxSuccessful());
         assertThat(responses).extracting(r -> r.getBody().get("id")).containsOnly(responses.getFirst().getBody().get("id"));
         assertThat(responses).filteredOn(r -> "false".equals(r.getHeaders().getFirst("Idempotent-Replayed"))).hasSize(1);
-        assertThat(balance(source)).isEqualByComparingTo("45.00");
+        assertThat(alice.balance(source)).isEqualByComparingTo("45.00");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transfers WHERE idempotency_key = ?", Long.class, key))
                 .isEqualTo(1);
     }
 
     @Test
     void reusingAKeyWithADifferentBodyIsRejected() {
-        UUID source = openAccount("INR");
-        UUID destination = openAccount("INR");
-        deposit(source, "500.00", "INR");
+        TestUser alice = newCustomer();
+        UUID source = alice.openAccount("INR");
+        UUID destination = alice.openAccount("INR");
+        alice.deposit(source, "500.00", "INR");
         String key = UUID.randomUUID().toString();
 
-        assertThat(transfer(key, source, destination, "100.00", "INR").getStatusCode().value()).isEqualTo(201);
-        ResponseEntity<Map> second = transfer(key, source, destination, "200.00", "INR");
+        assertThat(alice.transfer(key, source, destination, "100.00", "INR").getStatusCode().value()).isEqualTo(201);
+        ResponseEntity<Map> second = alice.transfer(key, source, destination, "200.00", "INR");
 
         assertThat(second.getStatusCode().value()).isEqualTo(422);
         assertThat(second.getBody()).containsEntry("code", "idempotency_key_reused");
-        assertThat(balance(source)).isEqualByComparingTo("400.00");
+        assertThat(alice.balance(source)).isEqualByComparingTo("400.00");
     }
 
     private interface Request {

@@ -31,10 +31,11 @@ class OutboxIntegrationTest extends IntegrationTest {
 
     @Test
     void completedTransferIsPublishedToKafkaWithEventHeaders() {
-        UUID alice = openAccount("USD");
-        UUID bob = openAccount("USD");
-        deposit(alice, "20.00", "USD");
-        Map<?, ?> transfer = transfer(UUID.randomUUID().toString(), alice, bob, "7.00", "USD").getBody();
+        TestUser alice = newCustomer();
+        UUID from = alice.openAccount("USD");
+        UUID to = newCustomer().openAccount("USD");
+        alice.deposit(from, "20.00", "USD");
+        Map<?, ?> transfer = alice.transfer(UUID.randomUUID().toString(), from, to, "7.00", "USD").getBody();
         String transferId = (String) transfer.get("id");
 
         ConsumerRecord<String, String> record = awaitRecord("ledgerflow.transfer.events", transferId);

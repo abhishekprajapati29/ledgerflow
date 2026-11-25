@@ -1,5 +1,7 @@
 package dev.ledgerflow.ledger;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import dev.ledgerflow.common.Actor;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.math.BigDecimal;
@@ -25,18 +27,19 @@ public class StatementController {
 
     /** Pass the response's nextCursor as {@code before} to fetch the next (older) page. */
     @GetMapping("/api/v1/accounts/{accountId}/entries")
-    public StatementPage statement(@PathVariable UUID accountId,
+    public StatementPage statement(Actor actor, @PathVariable UUID accountId,
                                    @RequestParam(required = false) Long before,
                                    @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
-        StatementService.Page page = service.statement(accountId, before, limit);
+        StatementService.Page page = service.statement(actor, accountId, before, limit);
         return new StatementPage(page.entries().stream().map(EntryResponse::from).toList(), page.nextCursor());
     }
 
     public record StatementPage(List<EntryResponse> entries, Long nextCursor) {
     }
 
-    public record EntryResponse(long id, UUID transferId, Direction direction, BigDecimal amount,
-                                String currency, BigDecimal balanceAfter, Instant createdAt) {
+    public record EntryResponse(long id, UUID transferId, Direction direction,
+                                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount, String currency,
+                                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal balanceAfter, Instant createdAt) {
         static EntryResponse from(LedgerEntry e) {
             int digits = Currency.getInstance(e.getCurrency()).getDefaultFractionDigits();
             return new EntryResponse(e.getId(), e.getTransferId(), e.getDirection(),

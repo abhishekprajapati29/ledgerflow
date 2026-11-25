@@ -19,42 +19,47 @@ class TransferIntegrationTest extends IntegrationTest {
 
     @Test
     void depositThenTransferMovesMoneyAndWritesTwoEntriesPerTransfer() {
-        UUID alice = openAccount("USD");
-        UUID bob = openAccount("USD");
+        TestUser alice = newCustomer();
+        TestUser bob = newCustomer();
+        UUID aliceAcc = alice.openAccount("USD");
+        UUID bobAcc = bob.openAccount("USD");
 
-        assertThat(deposit(alice, "100.00", "USD").getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        ResponseEntity<Map> response = transfer(UUID.randomUUID().toString(), alice, bob, "30.25", "USD");
+        assertThat(alice.deposit(aliceAcc, "100.00", "USD").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        ResponseEntity<Map> response = alice.transfer(UUID.randomUUID().toString(), aliceAcc, bobAcc, "30.25", "USD");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getHeaders().getFirst("Idempotent-Replayed")).isEqualTo("false");
-        assertThat(balance(alice)).isEqualByComparingTo("69.75");
-        assertThat(balance(bob)).isEqualByComparingTo("30.25");
+        assertThat(response.getBody()).containsEntry("amount", "30.25");
+        assertThat(alice.balance(aliceAcc)).isEqualByComparingTo("69.75");
+        assertThat(bob.balance(bobAcc)).isEqualByComparingTo("30.25");
 
-        Map<?, ?> statement = http.get().uri("/api/v1/accounts/{id}/entries", alice).retrieve().body(Map.class);
+        Map<?, ?> statement = alice.http().get().uri("/api/v1/accounts/{id}/entries", aliceAcc).retrieve().body(Map.class);
         assertThat((java.util.List<?>) statement.get("entries")).hasSize(2);
     }
 
     @Test
     void rejectsTransferThatWouldOverdrawAndChangesNothing() {
-        UUID alice = openAccount("USD");
-        UUID bob = openAccount("USD");
-        deposit(alice, "10.00", "USD");
+        TestUser alice = newCustomer();
+        UUID from = alice.openAccount("USD");
+        UUID to = alice.openAccount("USD");
+        alice.deposit(from, "10.00", "USD");
 
-        ResponseEntity<Map> response = transfer(UUID.randomUUID().toString(), alice, bob, "10.01", "USD");
+        ResponseEntity<Map> response = alice.transfer(UUID.randomUUID().toString(), from, to, "10.01", "USD");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
         assertThat(response.getBody()).containsEntry("code", "insufficient_funds");
-        assertThat(balance(alice)).isEqualByComparingTo("10.00");
-        assertThat(balance(bob)).isEqualByComparingTo("0.00");
+        assertThat(alice.balance(from)).isEqualByComparingTo("10.00");
+        assertThat(alice.balance(to)).isEqualByComparingTo("0.00");
     }
 
     @Test
     void rejectsCurrencyMismatch() {
-        UUID usd = openAccount("USD");
-        UUID eur = openAccount("EUR");
-        deposit(usd, "10.00", "USD");
+        TestUser alice = newCustomer();
+        UUID usd = alice.openAccount("USD");
+        UUID eur = alice.openAccount("EUR");
+        alice.deposit(usd, "10.00", "USD");
 
-        ResponseEntity<Map> response = transfer(UUID.randomUUID().toString(), usd, eur, "1.00", "USD");
+        ResponseEntity<Map> response = alice.transfer(UUID.randomUUID().toString(), usd, eur, "1.00", "USD");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
         assertThat(response.getBody()).containsEntry("code", "currency_mismatch");
@@ -62,8 +67,8 @@ class TransferIntegrationTest extends IntegrationTest {
 
     @Test
     void rejectsTooManyDecimalPlaces() {
-        UUID alice = openAccount("USD");
-        ResponseEntity<Map> response = deposit(alice, "1.001", "USD");
+        TestUser alice = newCustomer();
+        ResponseEntity<Map> response = alice.deposit(alice.openAccount("USD"), "1.001", "USD");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).containsEntry("code", "invalid_amount");
@@ -71,8 +76,8 @@ class TransferIntegrationTest extends IntegrationTest {
 
     @Test
     void requiresIdempotencyKey() {
-        UUID alice = openAccount("USD");
-        ResponseEntity<Map> response = http.post().uri("/api/v1/accounts/{id}/deposits", alice)
+        TestUser alice = newCustomer();
+        ResponseEntity<Map> response = alice.http().post().uri("/api/v1/accounts/{id}/deposits", alice.openAccount("USD"))
                 .body(Map.of("amount", 5, "currency", "USD"))
                 .retrieve().toEntity(Map.class);
 
@@ -81,8 +86,7 @@ class TransferIntegrationTest extends IntegrationTest {
 
     @Test
     void unknownAccountReturns404() {
-        ResponseEntity<Map> response = http.get().uri("/api/v1/accounts/{id}", UUID.randomUUID())
-                .retrieve().toEntity(Map.class);
+        ResponseEntity<Map> response = newCustomer().getAccount(UUID.randomUUID());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody()).containsEntry("code", "account_not_found");

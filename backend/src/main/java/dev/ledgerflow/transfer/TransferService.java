@@ -1,6 +1,10 @@
 package dev.ledgerflow.transfer;
 
+import dev.ledgerflow.account.AccountService;
+import dev.ledgerflow.common.Actor;
 import dev.ledgerflow.common.NotFoundException;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -10,10 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Idempotent entry point for moving money.
  *
- * <p>The idempotency key is enforced by a UNIQUE constraint on transfers.idempotency_key, in the
+ * <p>The idempotency key is enforced by UNIQUE (initiated_by, idempotency_key) on transfers, in the
  * same transaction as the money movement. If two identical requests race, the second insert waits
- * on the first one's unique index entry, then fails once the first commits; we then return the
- * first result. No separate lock table and no Redis is needed for correctness.
+ * on the first one's index entry, then fails once the first commits; we then return the first
+ * result. No separate lock table and no Redis is needed for correctness.
  */
 @Service
 public class TransferService {
@@ -22,36 +26,46 @@ public class TransferService {
 
     private final TransferRepository transfers;
     private final TransferExecutor executor;
+    private final AccountService accounts;
 
-    TransferService(TransferRepository transfers, TransferExecutor executor) {
+    TransferService(TransferRepository transfers, TransferExecutor executor, AccountService accounts) {
         this.transfers = transfers;
         this.executor = executor;
+        this.accounts = accounts;
     }
 
-    public TransferResult submit(TransferCommand command, String idempotencyKey) {
+    public TransferResult submit(TransferCommand command, Actor actor, String idempotencyKey) {
         String requestHash = command.fingerprint();
-        Optional<TransferResult> replay = findReplay(idempotencyKey, requestHash);
+        Optional<TransferResult> replay = findReplay(actor, idempotencyKey, requestHash);
         if (replay.isPresent()) {
             return replay.get();
         }
         try {
-            return new TransferResult(executor.execute(command, idempotencyKey, requestHash), false);
+            return new TransferResult(executor.execute(command, actor, idempotencyKey, requestHash), false);
         } catch (DataIntegrityViolationException e) {
             if (!isIdempotencyConflict(e)) {
                 throw e;
             }
             // Lost the race against a concurrent request with the same key: it has committed now.
-            return findReplay(idempotencyKey, requestHash).orElseThrow(() -> e);
+            return findReplay(actor, idempotencyKey, requestHash).orElseThrow(() -> e);
         }
     }
 
+    /** Visible to operators and to the owners of either side of the transfer. */
     @Transactional(readOnly = true)
-    public Transfer get(UUID id) {
-        return transfers.findById(id).orElseThrow(() -> new NotFoundException("transfer", id));
+    public Transfer get(UUID id, Actor actor) {
+        Transfer transfer = transfers.findById(id).orElseThrow(() -> new NotFoundException("transfer", id));
+        if (!actor.isOperator()) {
+            Map<UUID, String> owners = accounts.owners(List.of(transfer.getSourceAccountId(), transfer.getDestinationAccountId()));
+            if (owners.values().stream().noneMatch(actor::owns)) {
+                throw new NotFoundException("transfer", id);
+            }
+        }
+        return transfer;
     }
 
-    private Optional<TransferResult> findReplay(String idempotencyKey, String requestHash) {
-        return transfers.findByIdempotencyKey(idempotencyKey).map(existing -> {
+    private Optional<TransferResult> findReplay(Actor actor, String idempotencyKey, String requestHash) {
+        return transfers.findByInitiatedByAndIdempotencyKey(actor.username(), idempotencyKey).map(existing -> {
             if (!existing.getRequestHash().equals(requestHash)) {
                 throw new IdempotencyKeyReusedException(idempotencyKey);
             }

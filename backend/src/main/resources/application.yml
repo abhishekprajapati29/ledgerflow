@@ -42,3 +42,16 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+---
+ledgerflow:
+  security:
+    jwt:
+      # Local-development default only. Set JWT_SECRET (32+ random bytes) everywhere else.
+      secret: ${JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
+      access-token-ttl: 15m
+      refresh-token-ttl: 7d
+      issuer: ledgerflow
+  bootstrap:
+    operator-username: ${OPERATOR_USERNAME:}
+    operator-password: ${OPERATOR_PASSWORD:}
