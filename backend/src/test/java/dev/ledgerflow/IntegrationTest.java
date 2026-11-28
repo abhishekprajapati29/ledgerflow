@@ -16,7 +16,11 @@ import org.springframework.web.client.RestClient;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "ledgerflow.bootstrap.operator-username=" + IntegrationTest.OPERATOR,
         "ledgerflow.bootstrap.operator-password=" + IntegrationTest.OPERATOR_PASSWORD,
-        "ledgerflow.outbox.poll-interval=200ms"
+        "ledgerflow.outbox.poll-interval=200ms",
+        "ledgerflow.rate-limit.auth-per-ip=100000",
+        "ledgerflow.webhooks.allow-private-targets=true",
+        "ledgerflow.webhooks.max-attempts=3",
+        "ledgerflow.webhooks.initial-backoff=100ms"
 })
 @Import(TestcontainersConfiguration.class)
 public abstract class IntegrationTest {

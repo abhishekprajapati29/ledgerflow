@@ -3,6 +3,7 @@ package dev.ledgerflow.transfer;
 import dev.ledgerflow.account.AccountService;
 import dev.ledgerflow.common.Actor;
 import dev.ledgerflow.common.NotFoundException;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,11 +28,13 @@ public class TransferService {
     private final TransferRepository transfers;
     private final TransferExecutor executor;
     private final AccountService accounts;
+    private final MeterRegistry meters;
 
-    TransferService(TransferRepository transfers, TransferExecutor executor, AccountService accounts) {
+    TransferService(TransferRepository transfers, TransferExecutor executor, AccountService accounts, MeterRegistry meters) {
         this.transfers = transfers;
         this.executor = executor;
         this.accounts = accounts;
+        this.meters = meters;
     }
 
     public TransferResult submit(TransferCommand command, Actor actor, String idempotencyKey) {
@@ -41,11 +44,18 @@ public class TransferService {
             return replay.get();
         }
         try {
-            return new TransferResult(executor.execute(command, actor, idempotencyKey, requestHash), false);
+            Transfer transfer = executor.execute(command, actor, idempotencyKey, requestHash);
+            meters.counter("ledgerflow.transfers.completed", "type", command.type().name(),
+                    "currency", command.amount().currency().getCurrencyCode()).increment();
+            return new TransferResult(transfer, false);
+        } catch (dev.ledgerflow.common.DomainException e) {
+            meters.counter("ledgerflow.transfers.rejected", "code", e.code()).increment();
+            throw e;
         } catch (DataIntegrityViolationException e) {
             if (!isIdempotencyConflict(e)) {
                 throw e;
             }
+            meters.counter("ledgerflow.transfers.idempotent_race").increment();
             // Lost the race against a concurrent request with the same key: it has committed now.
             return findReplay(actor, idempotencyKey, requestHash).orElseThrow(() -> e);
         }

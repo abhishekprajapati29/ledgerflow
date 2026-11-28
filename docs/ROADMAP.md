@@ -5,6 +5,6 @@
 | 1 | **Core ledger**: accounts, deposits, transfers, idempotency, double-entry ledger, statement, outbox → Kafka, problem-details errors, OpenAPI, Testcontainers tests, ArchUnit, Docker, CI | ✅ Done |
 | 2 | **Security**: JWT access tokens, rotating refresh tokens with reuse detection, roles (CUSTOMER, OPERATOR), ownership checks, per-user idempotency keys, account freeze, audit log | ✅ Done |
 | 3 | **React dashboard**: Vite + TypeScript + TanStack Query + React Router. Login, accounts, transfer form, live ledger, operator view. Amounts as strings end to end | |
-| 4 | **Reliability**: Kafka consumer for webhook notifications with retries + dead-letter topic, daily reconciliation job (ledger vs. cached balances), Resilience4j, Redis rate limiting, idempotency-key retention | |
+| 4 | **Reliability**: signed webhooks from an idempotent Kafka consumer with retries, dead-letter topic and operator redelivery; SSRF protection; circuit breakers; reconciliation job with advisory lock; Redis rate limiting; live updates over SSE; outbox retention | ✅ Done |
 | 5 | **AI "explain this account"**: Spring AI 2.0, answers only from retrieved ledger entries and cites their ids; citations validated server-side; Ollama locally, hosted model for the demo, deterministic fallback when no model is configured | |
 | 6 | **Production polish**: OpenTelemetry tracing, Grafana dashboard, k6 load test with published numbers, deployed demo, demo video | |

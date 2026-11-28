@@ -23,9 +23,16 @@ class ArchitectureTest {
                     .should().dependOnClassesThat().resideInAPackage("dev.ledgerflow.transfer..");
 
     @ArchTest
-    static final ArchRule onlyTheOutboxTalksToKafka =
-            noClasses().that().resideOutsideOfPackage("dev.ledgerflow.outbox..")
-                    .should().dependOnClassesThat().resideInAPackage("org.springframework.kafka..");
+    static final ArchRule onlyMessagingModulesTalkToKafka =
+            noClasses().that().resideOutsideOfPackages("dev.ledgerflow.outbox..", "dev.ledgerflow.notification..")
+                    .should().dependOnClassesThat().resideInAnyPackage("org.springframework.kafka..", "org.apache.kafka..")
+                    .because("producers go through the outbox and consumers live in notification");
+
+    @ArchTest
+    static final ArchRule consumersDoNotDependOnProducerClasses =
+            noClasses().that().resideInAPackage("dev.ledgerflow.notification..")
+                    .should().dependOnClassesThat().resideInAPackage("dev.ledgerflow.transfer..")
+                    .because("consumers read events through their own message types (tolerant reader)");
 
     @ArchTest
     static final ArchRule controllersDoNotUseRepositoriesDirectly =

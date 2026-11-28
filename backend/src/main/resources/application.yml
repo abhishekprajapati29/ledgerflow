@@ -20,30 +20,18 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+      timeout: 500ms
   mvc:
     problemdetails:
       enabled: true
 
-ledgerflow:
-  outbox:
-    poll-interval: 500ms
-    batch-size: 100
+server:
+  # Trust X-Forwarded-For from the reverse proxy (nginx) so rate limits see the real client IP.
+  forward-headers-strategy: native
 
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health, info, prometheus, metrics
-  endpoint:
-    health:
-      probes:
-        enabled: true
-
-springdoc:
-  swagger-ui:
-    path: /swagger-ui.html
-
----
 ledgerflow:
   security:
     jwt:
@@ -55,3 +43,42 @@ ledgerflow:
   bootstrap:
     operator-username: ${OPERATOR_USERNAME:}
     operator-password: ${OPERATOR_PASSWORD:}
+  outbox:
+    poll-interval: 500ms
+    batch-size: 100
+    retention: 7d
+    cleanup-cron: "0 30 3 * * *"
+  rate-limit:
+    auth-per-ip: 20
+    money-per-user: 60
+    ai-per-user: 10
+    window: 1m
+  webhooks:
+    allow-private-targets: ${WEBHOOKS_ALLOW_PRIVATE_TARGETS:false}
+    max-attempts: 5
+    initial-backoff: 1s
+    connect-timeout: 2s
+    read-timeout: 5s
+  reconciliation:
+    cron: "0 0 2 * * *"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus, metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    # Redis is optional (the rate limiter fails open), so it must not mark the app unhealthy.
+    redis:
+      enabled: false
+  metrics:
+    tags:
+      application: ledgerflow
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

@@ -199,6 +199,7 @@ ArchUnit · Docker · GitHub Actions
 - [ADR-0003: Idempotency through a unique constraint](docs/adr/0003-idempotency-via-unique-constraint.md)
 - [ADR-0004: Transactional outbox for Kafka events](docs/adr/0004-transactional-outbox.md)
 - [ADR-0005: Authentication and authorization](docs/adr/0005-authentication-and-authorization.md)
+- [ADR-0006: Webhook delivery, retries and dead letters](docs/adr/0006-webhooks-retries-and-dead-letters.md)
 
 ## Roadmap
 
