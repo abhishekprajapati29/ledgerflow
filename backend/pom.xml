@@ -96,6 +96,16 @@
             <version>${resilience4j.version}</version>
         </dependency>
 
+        <!-- AI: provider chosen at runtime (spring.ai.model.chat = ollama | openai | none) -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-ollama</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
+        </dependency>
+
         <!-- Messaging -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

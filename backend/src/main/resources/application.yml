@@ -27,6 +27,30 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  ai:
+    # Which chat model backs "explain this account": none (rule-based only), ollama or openai.
+    # Any OpenAI-compatible API works with openai + OPENAI_BASE_URL.
+    model:
+      chat: ${AI_PROVIDER:none}
+      embedding: none
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${AI_MODEL:llama3.2}
+          temperature: 0.1
+    openai:
+      api-key: ${OPENAI_API_KEY:not-set}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      chat:
+        options:
+          model: ${AI_MODEL:gpt-4o-mini}
+          temperature: 0.1
 
 server:
   # Trust X-Forwarded-For from the reverse proxy (nginx) so rate limits see the real client IP.
@@ -61,6 +85,9 @@ ledgerflow:
     read-timeout: 5s
   reconciliation:
     cron: "0 0 2 * * *"
+  ai:
+    timeout: 20s
+    model-label: ${AI_MODEL:none}
 
 management:
   endpoints:

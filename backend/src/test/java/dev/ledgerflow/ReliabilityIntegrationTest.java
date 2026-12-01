@@ -178,7 +178,14 @@ class ReliabilityIntegrationTest extends IntegrationTest {
         UUID to = bob.openAccount("USD");
         alice.deposit(from, "10.00", "USD");
 
-        HttpClient client = HttpClient.newHttpClient();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            assertLiveStream(client, alice, bob, carol, from, to);
+            client.shutdownNow(); // close the open SSE connections so the test JVM can exit promptly
+        }
+    }
+
+    private void assertLiveStream(HttpClient client, TestUser alice, TestUser bob, TestUser carol, UUID from, UUID to)
+            throws Exception {
         CompletableFuture<HttpResponse<Stream<String>>> bobStream = openStream(client, token(bob.username()));
         CompletableFuture<HttpResponse<Stream<String>>> carolStream = openStream(client, token(carol.username()));
         var bobLines = new java.util.concurrent.LinkedBlockingQueue<String>();
