@@ -1,6 +1,6 @@
 # Local development stack.
-#   docker compose up -d                 -> Postgres + Kafka only (run the app from your IDE)
-#   docker compose --profile app up -d   -> also builds and runs LedgerFlow on :8080
+#   docker compose up -d                          -> Postgres, Kafka, Redis (run the API and UI from your IDE)
+#   docker compose --profile app up -d --build    -> also the API (:8080) and the web UI (http://localhost:3000)
 services:
   postgres:
     image: postgres:17-alpine
@@ -38,6 +38,15 @@ services:
       interval: 10s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
   app:
     profiles: ["app"]
     build: ./backend
@@ -46,11 +55,32 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/ledgerflow
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      REDIS_URL: redis://redis:6379
+      # Demo values only. Set real secrets through your deployment platform.
+      JWT_SECRET: ${JWT_SECRET:-compose-demo-secret-change-me-0123456789abcdef}
+      OPERATOR_USERNAME: ${OPERATOR_USERNAME:-ops}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-ops-password-change-me}
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      AI_MODEL: ${AI_MODEL:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-not-set}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    profiles: ["app"]
+    build: ./frontend
+    ports:
+      - "3000:8080"
+    depends_on:
+      - app
 
 volumes:
   pgdata:
