@@ -2,13 +2,15 @@
 // and saves the screenshots used in the README.
 //
 //   docker compose --profile app up -d --build
-//   BASE_URL=http://localhost:3000 OPERATOR_USERNAME=ops OPERATOR_PASSWORD=... node e2e/walkthrough.mjs
+//   BASE_URL=http://localhost:3000 OPERATOR_USERNAME=ops OPERATOR_PASSWORD=... npm run e2e
 //
 // Needs the `playwright` package and a Chromium build (npx playwright install chromium).
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const OUT = process.env.SCREENSHOT_DIR ?? "../docs/screenshots";
+// Screenshots go to a scratch folder unless asked for: the README ones need a fresh database and
+// USER_SUFFIX="" (SCREENSHOT_DIR=../docs/screenshots), or they show leftovers from earlier runs.
+const OUT = process.env.SCREENSHOT_DIR ?? (await import("node:os")).tmpdir();
 const OPS_USER = process.env.OPERATOR_USERNAME ?? "ops";
 const OPS_PASS = process.env.OPERATOR_PASSWORD ?? "ops-password-change-me";
 // Unique names by default so the script can run repeatedly; USER_SUFFIX="" gives clean names for screenshots.

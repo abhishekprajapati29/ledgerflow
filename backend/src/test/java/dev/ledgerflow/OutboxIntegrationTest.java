@@ -53,6 +53,33 @@ class OutboxIntegrationTest extends IntegrationTest {
                 Boolean.class, transferId)).isTrue();
     }
 
+    /**
+     * The outbox breaks the call stack (the relay publishes later, on another thread), so the trace
+     * context is stored with the event. A client-supplied W3C traceparent must therefore reach Kafka.
+     */
+    @Test
+    void traceContextOfTheRequestTravelsThroughTheOutboxToKafka() {
+        TestUser alice = newCustomer();
+        UUID from = alice.openAccount("USD");
+        UUID to = newCustomer().openAccount("USD");
+        alice.deposit(from, "5.00", "USD");
+        String traceId = UUID.randomUUID().toString().replace("-", "");
+        String traceparent = "00-" + traceId + "-" + traceId.substring(0, 16) + "-01";
+
+        Map<?, ?> transfer = alice.http().post().uri("/api/v1/transfers")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("traceparent", traceparent)
+                .body(Map.of("sourceAccountId", from, "destinationAccountId", to, "amount", "1.00", "currency", "USD"))
+                .retrieve().body(Map.class);
+        String transferId = (String) transfer.get("id");
+
+        assertThat(jdbc.queryForObject("SELECT traceparent FROM outbox_events WHERE aggregate_id = ?::uuid",
+                String.class, transferId)).startsWith("00-" + traceId + "-");
+        ConsumerRecord<String, String> record = awaitRecord("ledgerflow.transfer.events", transferId);
+        assertThat(new String(record.headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8))
+                .startsWith("00-" + traceId + "-");
+    }
+
     private ConsumerRecord<String, String> awaitRecord(String topic, String key) {
         Properties props = new Properties();
         props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,

@@ -16,6 +16,12 @@ spring:
       ddl-auto: validate
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    # Micrometer observations on Kafka propagate the trace context through record headers,
+    # so the relay's publish and the webhook consumer's delivery show up in one trace.
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
     producer:
       acks: all
       properties:
@@ -105,6 +111,20 @@ management:
   metrics:
     tags:
       application: ledgerflow
+    distribution:
+      # Histogram buckets so Prometheus can compute p95/p99 latency for the API.
+      percentiles-histogram:
+        http.server.requests: true
+  otlp:
+    metrics:
+      export:
+        # Metrics are scraped by Prometheus; only traces go out over OTLP.
+        enabled: false
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  # Spans are exported over OTLP only when an endpoint is configured, e.g. in docker compose:
+  # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://jaeger:4318/v1/traces
 
 springdoc:
   swagger-ui:

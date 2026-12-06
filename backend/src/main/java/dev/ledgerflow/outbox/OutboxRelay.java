@@ -1,8 +1,13 @@
 package dev.ledgerflow.outbox;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
@@ -18,7 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Kafka acknowledges but before the row is marked published, the event is sent again. Consumers
  * de-duplicate using the eventId header.
  *
- * <p>A failed send stops the batch so that events for the same aggregate stay in order.
+ * <p>A failed send stops the batch at that event, so events for one aggregate are never published
+ * out of order.
  */
 @Component
 class OutboxRelay {
@@ -30,9 +36,11 @@ class OutboxRelay {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final int batchSize;
+    private final Tracer tracer;
 
     OutboxRelay(OutboxRepository repository, KafkaTemplate<String, String> kafka, TransactionTemplate tx, Clock clock,
-                @Value("${ledgerflow.outbox.batch-size:100}") int batchSize) {
+                @Value("${ledgerflow.outbox.batch-size:100}") int batchSize, Tracer tracer) {
+        this.tracer = tracer;
         this.repository = repository;
         this.kafka = kafka;
         this.tx = tx;
@@ -48,24 +56,60 @@ class OutboxRelay {
         } while (published != null && published == batchSize);
     }
 
+    /**
+     * Sends the whole claimed batch without waiting between records, then waits for the acks in order
+     * and marks the successful prefix published. The idempotent producer keeps per-partition order with
+     * several requests in flight, so pipelining does not reorder events for one aggregate. If a send
+     * fails, the rows from that point stay unpublished and are retried; any later record that Kafka did
+     * accept is sent again (at-least-once, consumers de-duplicate on eventId).
+     */
     private int publishBatch() {
         List<OutboxEvent> batch = repository.claimBatch(batchSize);
-        int sent = 0;
+        List<CompletableFuture<?>> acks = new ArrayList<>(batch.size());
         for (OutboxEvent event : batch) {
+            Span span = publishSpan(event);
+            try (var scope = tracer.withSpan(span)) {
+                acks.add(kafka.send(toRecord(event)).whenComplete((result, error) -> {
+                    if (error != null) {
+                        span.error(error);
+                    }
+                    span.end();
+                }));
+            } catch (RuntimeException e) {
+                span.error(e);
+                span.end();
+                acks.add(CompletableFuture.failedFuture(e));
+            }
+        }
+        int sent = 0;
+        for (int i = 0; i < batch.size(); i++) {
+            OutboxEvent event = batch.get(i);
             try {
-                kafka.send(toRecord(event)).get(10, TimeUnit.SECONDS);
+                acks.get(i).get(10, TimeUnit.SECONDS);
                 event.markPublished(clock.instant());
                 sent++;
             } catch (Exception e) {
                 if (e instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
                 }
-                log.warn("Outbox publish failed for event {} ({}), will retry", event.getId(), event.getEventType(), e);
-                event.markFailed(e.getClass().getSimpleName() + ": " + e.getMessage());
+                Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+                log.warn("Outbox publish failed for event {} ({}), will retry", event.getId(), event.getEventType(), cause);
+                event.markFailed(cause.getClass().getSimpleName() + ": " + cause.getMessage());
                 break;
             }
         }
         return sent;
+    }
+
+    /**
+     * The publish continues the trace of the request that wrote the event, so the Kafka send (and the
+     * consumers it reaches) appear under that request instead of under an unrelated polling trace.
+     */
+    private Span publishSpan(OutboxEvent event) {
+        Span.Builder builder = tracer.spanBuilder().name("outbox publish " + event.getEventType())
+                .tag("outbox.event_id", event.getId().toString());
+        TraceParent.parse(tracer, event.getTraceparent()).ifPresentOrElse(builder::setParent, builder::setNoParent);
+        return builder.start();
     }
 
     static String topicFor(String aggregateType) {

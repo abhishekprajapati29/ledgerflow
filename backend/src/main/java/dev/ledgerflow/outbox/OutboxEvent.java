@@ -41,11 +41,16 @@ public class OutboxEvent {
     @Column(name = "last_error")
     private String lastError;
 
+    @Column(name = "traceparent")
+    private String traceparent;
+
     protected OutboxEvent() {
         // for JPA
     }
 
-    OutboxEvent(UUID id, String aggregateType, UUID aggregateId, String eventType, String payload, Instant createdAt) {
+    OutboxEvent(UUID id, String aggregateType, UUID aggregateId, String eventType, String payload, Instant createdAt,
+                String traceparent) {
+        this.traceparent = traceparent;
         this.id = id;
         this.aggregateType = aggregateType;
         this.aggregateId = aggregateId;
@@ -73,4 +78,8 @@ public class OutboxEvent {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getPublishedAt() { return publishedAt; }
     public int getAttempts() { return attempts; }
+
+    String getTraceparent() {
+        return traceparent;
+    }
 }

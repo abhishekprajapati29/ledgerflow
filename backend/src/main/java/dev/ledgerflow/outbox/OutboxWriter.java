@@ -1,5 +1,7 @@
 package dev.ledgerflow.outbox;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.time.Clock;
 import java.util.UUID;
 import org.hibernate.id.uuid.UuidVersion7Strategy;
@@ -18,17 +20,24 @@ public class OutboxWriter {
     private final OutboxRepository repository;
     private final JsonMapper jsonMapper;
     private final Clock clock;
+    private final Tracer tracer;
 
-    OutboxWriter(OutboxRepository repository, JsonMapper jsonMapper, Clock clock) {
+    OutboxWriter(OutboxRepository repository, JsonMapper jsonMapper, Clock clock, Tracer tracer) {
         this.repository = repository;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
+        this.tracer = tracer;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void append(String aggregateType, UUID aggregateId, String eventType, Object payload) {
         UUID eventId = UuidVersion7Strategy.INSTANCE.generateUuid(null);
         repository.save(new OutboxEvent(eventId, aggregateType, aggregateId, eventType,
-                jsonMapper.writeValueAsString(payload), clock.instant()));
+                jsonMapper.writeValueAsString(payload), clock.instant(), currentTraceparent()));
+    }
+
+    private String currentTraceparent() {
+        Span span = tracer.currentSpan();
+        return span == null ? null : TraceParent.format(span.context());
     }
 }

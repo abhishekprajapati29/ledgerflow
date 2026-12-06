@@ -1,0 +1,36 @@
+# Alert rules a payments on-call would page on. Evaluated by Prometheus; wire an Alertmanager to route them.
+groups:
+  - name: ledgerflow
+    rules:
+      - alert: LedgerOutOfBalance
+        expr: ledgerflow_reconciliation_mismatched_accounts > 0
+        labels: { severity: page }
+        annotations:
+          summary: "Reconciliation found accounts whose balance differs from their ledger entries"
+      - alert: OutboxBacklogGrowing
+        expr: ledgerflow_outbox_backlog > 1000
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Events are not reaching Kafka (outbox backlog above 1000 for 5 minutes)"
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status=~"5..", uri!="/api/v1/stream"}[5m]))
+            / sum(rate(http_server_requests_seconds_count{uri!="/api/v1/stream"}[5m])) > 0.02
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "More than 2% of API requests are failing with 5xx"
+      - alert: TransferLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri="/api/v1/transfers", method="POST"}[5m]))) > 0.5
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "p95 transfer latency above 500 ms"
+      - alert: DatabasePoolSaturated
+        expr: hikaricp_connections_pending > 5
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Requests are queueing for a database connection"

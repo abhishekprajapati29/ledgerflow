@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -21,9 +22,13 @@ import tools.jackson.databind.json.JsonMapper;
  * Pushes transfer events to connected browsers over Server-Sent Events. Each instance keeps its own
  * connections and reads every event (see liveListenerFactory), then forwards it to the owners of
  * both accounts and to every connected operator.
+ *
+ * <p>On shutdown it closes every stream first. An open SSE response never finishes by itself, so
+ * otherwise Tomcat's graceful shutdown would wait out its whole timeout on every deploy. Browsers
+ * reconnect (with backoff) to another instance.
  */
 @Component
-class LiveUpdates {
+class LiveUpdates implements SmartLifecycle {
 
     private static final Duration CONNECTION_LIFETIME = Duration.ofMinutes(30);
 
@@ -31,6 +36,7 @@ class LiveUpdates {
     }
 
     private final Map<String, List<Subscriber>> byUser = new ConcurrentHashMap<>();
+    private volatile boolean running;
     private final AccountService accounts;
     private final JsonMapper json;
 
@@ -71,6 +77,29 @@ class LiveUpdates {
     @Scheduled(fixedRate = 20_000)
     void heartbeat() {
         byUser.values().forEach(subscribers -> subscribers.forEach(s -> send(s, SseEmitter.event().comment("ping"))));
+    }
+
+    @Override
+    public void start() {
+        running = true;
+    }
+
+    @Override
+    public void stop() {
+        running = false;
+        byUser.values().forEach(subscribers -> subscribers.forEach(s -> s.emitter().complete()));
+        byUser.clear();
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    /** Highest phase stops first: before the web server's graceful shutdown starts waiting for requests. */
+    @Override
+    public int getPhase() {
+        return Integer.MAX_VALUE;
     }
 
     int connectionCount() {

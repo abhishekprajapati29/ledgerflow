@@ -75,6 +75,8 @@ class KafkaConsumerConfig {
         // A record we cannot even parse will never succeed: skip retries, go straight to the DLT.
         errorHandler.addNotRetryableExceptions(DeserializationException.class, IllegalArgumentException.class);
         factory.setCommonErrorHandler(errorHandler);
+        // Continue the producer's trace (from the record's traceparent header) into the delivery.
+        factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }
 

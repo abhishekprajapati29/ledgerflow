@@ -44,3 +44,13 @@ jobs:
       - run: npm ci
       - name: Type-check, test and build
         run: npm run typecheck && npm test && npm run build
+
+  docker:
+    # Builds both production images from source, the same way `docker compose --profile app up --build` does.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t ledgerflow-app:ci backend
+      - name: Build web image
+        run: docker build -t ledgerflow-web:ci frontend
